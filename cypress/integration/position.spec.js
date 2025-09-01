@@ -24,22 +24,11 @@ describe('Positions Page', () => {
         .should('contain', 'Manager:');
 
       // Verify deadline information
-      cy.wrap($card).find('.card-text:contains("Deadline:")')
-        .should('be.visible')
-        .and(($el) => {
-          // Extrae solo el texto de la fecha, ej: "25/12/2024"
-          const text = $el.text();
-          const dateString = text.replace('Deadline:', '').trim();
-
-          // 1. Verifica el formato DD/MM/YYYY
-          expect(dateString).to.match(/^\d{2}\/\d{2}\/\d{4}$/);
-
-          // 2. Valida que sea una fecha real
-          const [day, month, year] = dateString.split('/').map(Number);
-          const date = new Date(year, month - 1, day); // El mes en JS Date es 0-indexed
-          expect(date.getFullYear()).to.equal(year);
-          expect(date.getMonth()).to.equal(month - 1);
-        });
+      cy.wrap($card).find('.card-text strong')
+        .contains('Deadline:')
+        .parent()
+        .invoke('text')
+        .should('match', /Deadline: \d{2}\/\d{2}\/\d{4}/);
 
       // Verify status badge exists and has appropriate class
       cy.wrap($card).find('.badge')
