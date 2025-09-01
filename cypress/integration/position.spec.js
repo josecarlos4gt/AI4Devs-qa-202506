@@ -134,55 +134,132 @@ describe('Positions Page', () => {
     // Navigate to positions page
     cy.contains('Ir a Posiciones').click();
 
-    // Get first position
-    cy.get('.card').first().as('firstCard');
+    // Asegurarnos de que hay posiciones disponibles
+    cy.get('.card').should('have.length.at.least', 1).then($cards => {
+      cy.log('Number of position cards found:', $cards.length);
+    });
+
+    // Get first position y verificar que es la correcta
+    cy.get('.card').first()
+      .should('be.visible')
+      .and('exist')
+      .as('firstCard')
+      .then($card => {
+        cy.log('First card content:', $card.text());
+      });
     
-    // Click "Ver proceso" on first position
-    cy.get('@firstCard').contains('Ver proceso').click();
+    // Click "Ver proceso" on first position y verificar que el botón existe
+    cy.get('@firstCard')
+      .contains('Ver proceso')
+      .should('be.visible')
+      .and('not.be.disabled')
+      .click();
 
-    // Get position ID and candidates data
-    cy.url().then(url => {
-      const positionId = url.match(/\/positions\/(\d+)/)[1];
-      
-      // Interceptar la llamada al backend antes de hacer el drag & drop
-      cy.intercept('PUT', `http://localhost:3010/candidates/*`).as('updateCandidate');
-      
-      // Get initial candidates data
-      cy.request(`http://localhost:3010/positions/${positionId}/candidates`)
-        .its('body')
-        .then(candidates => {
-          // Get the first candidate that can be moved forward
-          const sourceCandidate = candidates.find(c => 
-            c.currentInterviewStep !== 'Contratado' && 
-            c.currentInterviewStep !== 'Rechazado'
-          );
-
+    // Verificar que estamos en la URL correcta y extraer el ID
+    cy.url().should('include', '/positions/')
+      .should('match', /\/positions\/\d+/)
+      .then(url => {
+        cy.log('Current URL:', url);
+        
+        // Extraer el ID dinámicamente de la URL
+        const positionId = url.match(/\/positions\/(\d+)/)[1];
+        cy.log('Position ID:', positionId);
+        
+        // Interceptar la llamada al backend antes de hacer el drag & drop
+        cy.intercept('PUT', `http://localhost:3010/candidates/*`).as('updateCandidate');
+        
+          // Get initial candidates data and verificar la respuesta
+        cy.request(`http://localhost:3010/positions/${positionId}/candidates`)
+          .then(response => {
+            expect(response.status).to.eq(200);
+            cy.log('API Response Status:', response.status);
+            cy.log('API Response Body:', response.body);
+            const candidates = response.body;
+            
+            // Verificar que hay candidatos
+            expect(candidates).to.be.an('array').and.not.to.be.empty;
+            cy.log('Number of candidates:', candidates.length);
+            
+            // Encontrar y loguear todos los candidatos disponibles para mover
+            const movableCandidates = candidates.filter(c => 
+              c.currentInterviewStep !== 'Contratado' && 
+              c.currentInterviewStep !== 'Rechazado'
+            );
+            
+            cy.log('Movable candidates:', movableCandidates);
+            
+            // Get the first candidate that can be moved forward
+            const sourceCandidate = movableCandidates[0];          // Verificar que tenemos un candidato válido
           if (sourceCandidate) {
-            // Get source column
-            cy.contains('.col-md-3', sourceCandidate.currentInterviewStep)
+            cy.log('Selected candidate:', {
+              id: sourceCandidate.candidateId,
+              name: sourceCandidate.fullName,
+              currentStep: sourceCandidate.currentInterviewStep
+            });
+            // Esperar a que el tablero Kanban esté cargado
+            cy.get('.row').should('exist').and('be.visible');
+            cy.get('.col-md-3').should('have.length.at.least', 2);
+            
+            // Esperar específicamente a que el candidato esté visible en el tablero
+            cy.contains('.card-title', sourceCandidate.fullName)
+              .should('exist')
+              .and('be.visible')
+              .then($el => {
+                cy.log('Found candidate in board:', $el.text());
+              });
+
+            // Get source and target columns using los nuevos data attributes
+            cy.get(`[data-stage-title="${sourceCandidate.currentInterviewStep}"]`)
+              .should('exist')
+              .and('be.visible')
               .as('sourceColumn');
 
-            // Get next column
-            cy.get('@sourceColumn').parent().then($row => {
-              cy.wrap($row)
-                .find('.col-md-3')
-                .filter(`:contains("${sourceCandidate.currentInterviewStep}")`)
-                .next()
-                .as('targetColumn')
-                .then($target => {
-                  const targetName = $target.find('.card-header').text().trim();
+            // Obtener y loguear todas las columnas disponibles para debug
+            cy.get('[data-stage-title]').then($cols => {
+              const titles = Array.from($cols).map(col => col.getAttribute('data-stage-title'));
+              cy.log('Available stages:', titles);
+            });
+
+            // Log source candidate details for debugging
+            cy.log('Source candidate:', sourceCandidate);
+            
+            // Encontrar la columna de destino
+            cy.get('[data-stage-title]')
+              .should('have.length.at.least', 2)
+              .then($cols => {
+                // Find the index of the source column
+                const sourceIndex = Array.from($cols).findIndex(col => 
+                  col.getAttribute('data-stage-title') === sourceCandidate.currentInterviewStep
+                );
+                
+                if (sourceIndex !== -1 && sourceIndex < $cols.length - 1) {
+                  // Get the next column element
+                  const nextCol = $cols[sourceIndex + 1];
+                  cy.wrap(nextCol).as('targetColumn');
+                }
+              }).then(() => {
+                cy.get('@targetColumn').should('exist').invoke('attr', 'data-stage-title').then(targetName => {
+                  cy.log('Target column name:', targetName);
+
+                  // Verificar que la columna fuente tiene el candidato
+                  cy.get('@sourceColumn').within(() => {
+                    cy.get(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`)
+                      .should('exist')
+                      .and('have.attr', 'data-candidate-name', sourceCandidate.fullName);
+                  });
 
                   // Esperar a que el elemento draggable esté presente y sea interactuable
                   cy.get('@sourceColumn')
-                    .find(`[data-rbd-draggable-id="${sourceCandidate.candidateId}"]`)
-                    .first()
+                    .find(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`)
                     .should('be.visible')
                     .as('dragCard')
                     .wait(1000) // Esperar a que react-beautiful-dnd esté listo
                     .then($el => {
+                      // Log element details for debugging
+                      cy.log('Found draggable element:', $el.attr('class'));
                       // Obtener las coordenadas del elemento origen y destino
                       const rectSource = $el[0].getBoundingClientRect();
-                      cy.get('@targetColumn').first().then($target => {
+                      cy.get('@targetColumn').then($target => {
                         const rectTarget = $target[0].getBoundingClientRect();
                         
                         // Simular el drag and drop con coordenadas precisas
@@ -212,10 +289,17 @@ describe('Positions Page', () => {
                     });
 
                   // Verificar que la tarjeta se movió con reintento
-                  cy.get('@targetColumn')
-                    .find('[data-rbd-draggable-id]')
-                    .should('have.attr', 'data-rbd-draggable-id', sourceCandidate.candidateId)
-                    .should('be.visible');
+                  cy.get('@targetColumn').within(() => {
+                    // Espera extendida y verificación alternativa por nombre
+                    cy.get(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`, { timeout: 10000 })
+                      .should('exist')
+                      .and('be.visible')
+                      .and('have.attr', 'data-candidate-name', sourceCandidate.fullName);
+                    // Si no aparece por data-testid, buscar por nombre
+                    cy.contains('.card-title', sourceCandidate.fullName, { timeout: 10000 })
+                      .should('exist')
+                      .and('be.visible');
+                  });
 
                   // Verificar actualización del backend
                   cy.wait('@updateCandidate').its('response.statusCode').should('eq', 200);
@@ -232,15 +316,14 @@ describe('Positions Page', () => {
 
                   // Ahora mover la tarjeta de vuelta
                   cy.get('@targetColumn')
-                    .find(`[data-rbd-draggable-id="${sourceCandidate.candidateId}"]`)
-                    .first()
+                    .find(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`)
                     .should('be.visible')
                     .as('dragCardBack')
                     .wait(1000)
                     .then($el => {
                       // Obtener las coordenadas del elemento origen y destino
                       const rectTarget = $el[0].getBoundingClientRect();
-                      cy.get('@sourceColumn').first().then($source => {
+                      cy.get('@sourceColumn').then($source => {
                         const rectSource = $source[0].getBoundingClientRect();
                         
                         // Simular el drag and drop de vuelta con coordenadas precisas
@@ -270,10 +353,12 @@ describe('Positions Page', () => {
                     });
 
                   // Verificar que la tarjeta volvió con reintento
-                  cy.get('@sourceColumn')
-                    .find('[data-rbd-draggable-id]')
-                    .should('have.attr', 'data-rbd-draggable-id', sourceCandidate.candidateId)
-                    .should('be.visible');
+                  cy.get('@sourceColumn').within(() => {
+                    cy.get(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`)
+                      .should('exist')
+                      .and('be.visible')
+                      .and('have.attr', 'data-candidate-name', sourceCandidate.fullName);
+                  });
 
                   // Verificar actualización del backend
                   cy.wait('@updateCandidate').its('response.statusCode').should('eq', 200);
