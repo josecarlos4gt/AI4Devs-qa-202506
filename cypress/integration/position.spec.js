@@ -65,4 +65,68 @@ describe('Positions Page', () => {
     // Verify we're back on the positions page
     cy.url().should('include', '/positions');
   });
+
+  it('should show correct Kanban board details for each position', () => {
+    // Navigate to positions page
+    cy.contains('Ir a Posiciones').click();
+
+    // Get first position
+    cy.get('.card').first().as('firstCard');
+    
+    // Click "Ver proceso" on first position
+    cy.get('@firstCard').contains('Ver proceso').click();
+
+    // Get position ID from URL and make API call
+    cy.url().then(url => {
+      const positionId = url.match(/\/positions\/(\d+)/)[1];
+      
+      // Make direct API call
+      cy.request(`http://localhost:3010/positions/${positionId}/candidates`)
+        .its('body')
+        .then(candidates => {
+          cy.log('API Response:', candidates);
+          
+          // Verify data structure
+          expect(candidates).to.be.an('array');
+          if (candidates.length > 0) {
+            expect(candidates[0]).to.have.all.keys('fullName', 'currentInterviewStep', 'candidateId', 'applicationId', 'averageScore');
+          }
+
+          // Verify Kanban board exists
+          cy.get('.row').should('exist');
+
+          // Verify board columns
+          cy.get('.col-md-3').each($column => {
+            cy.wrap($column)
+              .find('.card-header.text-center')
+              .invoke('text')
+              .then(stageName => {
+                stageName = stageName.trim();
+                cy.log('Found stage:', stageName);
+
+                // Find candidates for this stage
+                const stageCondidates = candidates.filter(c => 
+                  c.currentInterviewStep === stageName
+                );
+                cy.log('Candidates in stage:', stageCondidates);
+
+                // Verify number of candidates matches
+                cy.wrap($column)
+                  .find('.card-body .card-title')
+                  .should('have.length', stageCondidates.length);
+
+                // For each candidate in this stage
+                stageCondidates.forEach(candidate => {
+                  cy.wrap($column)
+                    .contains('.card-body .card-title', candidate.fullName)
+                    .should('be.visible');
+                });
+              });
+          });
+        });
+    });
+
+    // Go back to positions page
+    cy.go('back');
+  });
 });
