@@ -248,45 +248,20 @@ describe('Positions Page', () => {
                       .and('have.attr', 'data-candidate-name', sourceCandidate.fullName);
                   });
 
-                  // Esperar a que el elemento draggable esté presente y sea interactuable
+                  // Simular el drag and drop usando comandos de teclado, que es más robusto
                   cy.get('@sourceColumn')
                     .find(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`)
                     .should('be.visible')
-                    .as('dragCard')
-                    .wait(1000) // Esperar a que react-beautiful-dnd esté listo
-                    .then($el => {
-                      // Log element details for debugging
-                      cy.log('Found draggable element:', $el.attr('class'));
-                      // Obtener las coordenadas del elemento origen y destino
-                      const rectSource = $el[0].getBoundingClientRect();
-                      cy.get('@targetColumn').then($target => {
-                        const rectTarget = $target[0].getBoundingClientRect();
-                        
-                        // Simular el drag and drop con coordenadas precisas
-                        cy.get('@dragCard')
-                          .trigger('mousedown', { 
-                            button: 0,
-                            clientX: rectSource.x,
-                            clientY: rectSource.y,
-                            force: true 
-                          })
-                          .wait(200)
-                          .trigger('mousemove', { 
-                            clientX: rectTarget.x + 10,
-                            clientY: rectTarget.y + 10,
-                            force: true 
-                          })
-                          .wait(200);
+                    .as('dragCard');
 
-                        cy.get('@targetColumn')
-                          .trigger('mousemove', {
-                            clientX: rectTarget.x + 10,
-                            clientY: rectTarget.y + 10,
-                            force: true
-                          })
-                          .trigger('mouseup', { force: true });
-                      });
-                    });
+                  // Foco en la tarjeta, levantarla con espacio, moverla a la derecha, y soltarla con espacio
+                  cy.get('@dragCard')
+                    .focus()
+                    .trigger('keydown', { keyCode: 32, force: true }) // Spacebar to lift
+                    .wait(500) // esperar a que la animación de levantamiento termine
+                    .trigger('keydown', { keyCode: 39, force: true }) // Right arrow to move
+                    .wait(500) // esperar a que la animación de movimiento termine
+                    .trigger('keydown', { keyCode: 32, force: true }); // Spacebar to drop
 
                   // Verificar que la tarjeta se movió con reintento
                   cy.get('@targetColumn').within(() => {
@@ -314,43 +289,20 @@ describe('Positions Page', () => {
                       expect(updatedCandidate.currentInterviewStep).to.equal(targetName);
                     });
 
-                  // Ahora mover la tarjeta de vuelta
+                  // Ahora mover la tarjeta de vuelta usando el método de teclado
                   cy.get('@targetColumn')
                     .find(`[data-testid="candidate-card-${sourceCandidate.candidateId}"]`)
                     .should('be.visible')
-                    .as('dragCardBack')
-                    .wait(1000)
-                    .then($el => {
-                      // Obtener las coordenadas del elemento origen y destino
-                      const rectTarget = $el[0].getBoundingClientRect();
-                      cy.get('@sourceColumn').then($source => {
-                        const rectSource = $source[0].getBoundingClientRect();
-                        
-                        // Simular el drag and drop de vuelta con coordenadas precisas
-                        cy.get('@dragCardBack')
-                          .trigger('mousedown', { 
-                            button: 0,
-                            clientX: rectTarget.x,
-                            clientY: rectTarget.y,
-                            force: true 
-                          })
-                          .wait(200)
-                          .trigger('mousemove', { 
-                            clientX: rectSource.x + 10,
-                            clientY: rectSource.y + 10,
-                            force: true 
-                          })
-                          .wait(200);
-
-                        cy.get('@sourceColumn')
-                          .trigger('mousemove', {
-                            clientX: rectSource.x + 10,
-                            clientY: rectSource.y + 10,
-                            force: true
-                          })
-                          .trigger('mouseup', { force: true });
-                      });
-                    });
+                    .as('dragCardBack');
+                  
+                  // Foco, levantar, mover a la izquierda, soltar
+                  cy.get('@dragCardBack')
+                    .focus()
+                    .trigger('keydown', { keyCode: 32, force: true }) // Spacebar to lift
+                    .wait(500)
+                    .trigger('keydown', { keyCode: 37, force: true }) // Left arrow to move back
+                    .wait(500)
+                    .trigger('keydown', { keyCode: 32, force: true }); // Spacebar to drop
 
                   // Verificar que la tarjeta volvió con reintento
                   cy.get('@sourceColumn').within(() => {
